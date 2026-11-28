@@ -1,5 +1,5 @@
 --==================================================
--- BOSS HUNTER V13 (SAFE LAUNCH + CLEAN CORE)
+-- BOSS HUNTER V13 (SAFE LAUNCH + CLEAN CORE + RAID + DUNGEON FAST CYCLE)
 --==================================================
 
 local Players = game:GetService("Players")
@@ -30,6 +30,11 @@ end
 
 local selected = nil
 local selectedTargets = {}
+local npcCategory = "NORMAL" -- "NORMAL" o "RAID" (para NPCs normales)
+local raidRotateInterval = 0.22
+local lastRaidRotateTime = 0
+local raidRotateIndex = 1
+
 local dungeonActive = false
 local dungeonTargets = {
 	["Imprisoned Pirate [Lv. 750]"] = true,
@@ -41,9 +46,9 @@ local dungeonTargets = {
 	["Ice Warden [Lv. 5000]"] = true,
 	["Chaos Crab [Lv. 10000]"] = true,
 }
-local dungeonRotateInterval = 0.22
-local lastDungeonRotateTime = 0
-local dungeonRotateIndex = 1
+local dungeonStayMs = 30 -- Milisegundos que permanece en cada NPC de Dungeon antes de pasar al siguiente
+local lastDungeonStepTime = 0
+local dungeonCycleIndex = 1
 
 local locked = false
 local following = false
@@ -209,7 +214,7 @@ create("TextLabel", {
 	Size = UDim2.new(1, -80, 1, 0),
 	Position = UDim2.fromOffset(10, 0),
 	BackgroundTransparency = 1,
-	Text = "BOSS HUNTER V13  |  DUNGEON + SAVES + TELEPORT",
+	Text = "BOSS HUNTER V13  |  RAID + DUNGEON + SAVES + TELEPORT",
 	TextColor3 = Color3.new(1, 1, 1),
 	Font = Enum.Font.GothamBold,
 	TextSize = 12,
@@ -502,7 +507,7 @@ for _, info in ipairs(tabsOrder) do
 		Position = UDim2.fromOffset(4, 4),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		CanvasSize = UDim2.fromOffset(0, 500),
+		CanvasSize = UDim2.fromOffset(0, 520),
 		ScrollBarThickness = 4,
 		Visible = false
 	}, rightColumn)
@@ -524,7 +529,7 @@ local sideFollowToggle = makeButton(quickControlBox, "⚔ FOLLOW: OFF", 4, 20, 1
 
 local W_RIGHT = 356
 
--- Tab 1: Hunter
+-- Tab 1: Hunter (con NORMAL y RAID)
 local hunterTab = tabFrames["Hunter"]
 local search = create("TextBox", {
 	Size = UDim2.fromOffset(W_RIGHT, 26),
@@ -544,7 +549,7 @@ local selectAllBtn = makeButton(hunterTab, "TODOS", 126, 34, 116, 24, Color3.fro
 local refresh = makeButton(hunterTab, "ACTUALIZAR", 246, 34, 114, 24, Color3.fromRGB(52, 58, 74))
 local count = makeLabel(hunterTab, "Vivos: 0 | Guardados: 0", 8, 61, W_RIGHT, 16, Color3.fromRGB(180, 195, 215), false)
 local list = create("ScrollingFrame", {
-	Size = UDim2.fromOffset(W_RIGHT, 110),
+	Size = UDim2.fromOffset(W_RIGHT, 96),
 	Position = UDim2.fromOffset(6, 79),
 	BackgroundColor3 = Color3.fromRGB(29, 31, 40),
 	BorderSizePixel = 1,
@@ -553,19 +558,24 @@ local list = create("ScrollingFrame", {
 	ScrollBarThickness = 4
 }, hunterTab)
 local layout = create("UIListLayout", { Padding = UDim.new(0, 3) }, list)
-local targetLabel = makeLabel(hunterTab, "Seleccionados (0): Ninguno", 8, 194, W_RIGHT, 28, Color3.fromRGB(130, 220, 170), true)
+local targetLabel = makeLabel(hunterTab, "Seleccionados (0): Ninguno", 8, 178, W_RIGHT, 24, Color3.fromRGB(130, 220, 170), true)
 targetLabel.TextWrapped = true
-local lock = makeButton(hunterTab, "CAM LOCK: OFF", 6, 228, 174, 26, Color3.fromRGB(35, 110, 75))
-local clear = makeButton(hunterTab, "LIMPIAR SEL", 186, 228, 174, 26, Color3.fromRGB(130, 50, 50))
-makeLabel(hunterTab, "POSICION DE FOLLOW:", 8, 260, 220, 16, Color3.fromRGB(185, 200, 220), true)
-local modeTopBtn = makeButton(hunterTab, "ARRIBA (ABAJO)", 6, 278, 114, 24, Color3.fromRGB(40, 110, 170))
-local modeBackBtn = makeButton(hunterTab, "ATRAS", 124, 278, 114, 24, Color3.fromRGB(48, 54, 70))
-local modeBottomBtn = makeButton(hunterTab, "ABAJO", 242, 278, 118, 24, Color3.fromRGB(48, 54, 70))
-local tp = makeButton(hunterTab, "TP FOLLOW: OFF", 6, 308, 246, 28, Color3.fromRGB(35, 100, 150))
-makeLabel(hunterTab, "DISTANCIA / ALTURA", 258, 302, 102, 14, Color3.fromRGB(175, 185, 205), false)
+
+makeLabel(hunterTab, "MODO NPC:", 8, 204, 120, 16, Color3.fromRGB(185, 200, 220), true)
+local catNormalBtn = makeButton(hunterTab, "NORMAL", 6, 222, 174, 24, Color3.fromRGB(40, 110, 170))
+local catRaidBtn = makeButton(hunterTab, "RAID (ROTAR)", 186, 222, 174, 24, Color3.fromRGB(48, 54, 70))
+
+local lock = makeButton(hunterTab, "CAM LOCK: OFF", 6, 250, 174, 26, Color3.fromRGB(35, 110, 75))
+local clear = makeButton(hunterTab, "LIMPIAR SEL", 186, 250, 174, 26, Color3.fromRGB(130, 50, 50))
+makeLabel(hunterTab, "POSICION DE FOLLOW:", 8, 280, 220, 16, Color3.fromRGB(185, 200, 220), true)
+local modeTopBtn = makeButton(hunterTab, "ARRIBA (ABAJO)", 6, 298, 114, 24, Color3.fromRGB(40, 110, 170))
+local modeBackBtn = makeButton(hunterTab, "ATRAS", 124, 298, 114, 24, Color3.fromRGB(48, 54, 70))
+local modeBottomBtn = makeButton(hunterTab, "ABAJO", 242, 298, 118, 24, Color3.fromRGB(48, 54, 70))
+local tp = makeButton(hunterTab, "TP FOLLOW: OFF", 6, 326, 246, 28, Color3.fromRGB(35, 100, 150))
+makeLabel(hunterTab, "DISTANCIA / ALTURA", 258, 320, 102, 14, Color3.fromRGB(175, 185, 205), false)
 local distance = create("TextBox", {
 	Size = UDim2.fromOffset(102, 20),
-	Position = UDim2.fromOffset(258, 316),
+	Position = UDim2.fromOffset(258, 334),
 	Text = "15",
 	BackgroundColor3 = Color3.fromRGB(42, 45, 56),
 	BorderSizePixel = 1,
@@ -574,14 +584,17 @@ local distance = create("TextBox", {
 	TextSize = 11
 }, hunterTab)
 
--- Tab 2: Dungeon
+-- Tab 2: Dungeon (recorrido rapido por todos los NPCs vivos con ms ajustables)
 local dungeonTab = tabFrames["Dungeon"]
 makeLabel(dungeonTab, "☠ CATEGORIA DUNGEON", 8, 6, W_RIGHT, 18, Color3.fromRGB(255, 175, 95), true)
-makeLabel(dungeonTab, "Al activar DUNGEON se seleccionan automaticamente los NPCs de Dungeon y se activa el Follow.", 8, 26, W_RIGHT, 30, Color3.fromRGB(170, 185, 205), false).TextWrapped = true
-local dungeonToggleBtn = makeButton(dungeonTab, "DUNGEON: OFF", 6, 62, W_RIGHT, 32, Color3.fromRGB(48, 54, 70))
+makeLabel(dungeonTab, "Pasa por todos los NPCs vivos de Dungeon rapidamente y salta al siguiente tras X ms.", 8, 24, W_RIGHT, 28, Color3.fromRGB(170, 185, 205), false).TextWrapped = true
+local dungeonToggleBtn = makeButton(dungeonTab, "DUNGEON: OFF", 6, 54, W_RIGHT, 30, Color3.fromRGB(48, 54, 70))
+makeSlider(dungeonTab, "TIEMPO POR NPC DUNGEON (ms)", 6, 88, W_RIGHT, 10, 500, dungeonStayMs, function(value)
+	dungeonStayMs = math.max(10, value)
+end)
 local dungeonListScroll = create("ScrollingFrame", {
-	Size = UDim2.fromOffset(W_RIGHT, 240),
-	Position = UDim2.fromOffset(6, 102),
+	Size = UDim2.fromOffset(W_RIGHT, 215),
+	Position = UDim2.fromOffset(6, 138),
 	BackgroundColor3 = Color3.fromRGB(27, 29, 37),
 	BorderSizePixel = 1,
 	BorderColor3 = Color3.fromRGB(68, 74, 94),
@@ -777,13 +790,31 @@ local function getMatchingAliveNPCs()
 	return m
 end
 
+local function updateCategoryButtons()
+	catNormalBtn.BackgroundColor3 = (npcCategory == "NORMAL") and Color3.fromRGB(40, 110, 170) or Color3.fromRGB(48, 54, 70)
+	catRaidBtn.BackgroundColor3 = (npcCategory == "RAID") and Color3.fromRGB(175, 95, 35) or Color3.fromRGB(48, 54, 70)
+end
+
+local function setNpcCategory(newCat)
+	npcCategory = newCat
+	raidRotateIndex = 1
+	lastRaidRotateTime = 0
+	updateCategoryButtons()
+	status.Text = "Modo NPC: " .. npcCategory
+end
+
+catNormalBtn.MouseButton1Click:Connect(function() setNpcCategory("NORMAL") end)
+catRaidBtn.MouseButton1Click:Connect(function() setNpcCategory("RAID") end)
+updateCategoryButtons()
+
 local function refreshFollowVisual()
+	local modeTag = dungeonActive and ("DUNGEON/" .. followMode) or (npcCategory .. "/" .. followMode)
 	if followArmed then
-		tp.Text = following and "FOLLOW: ON" or "FOLLOW: ESPERANDO"
+		tp.Text = following and ("FOLLOW (" .. modeTag .. "): ON") or ("FOLLOW (" .. modeTag .. "): ESPERANDO")
 		tp.BackgroundColor3 = following and Color3.fromRGB(35, 130, 90) or Color3.fromRGB(130, 105, 35)
-		sideFollowToggle.Text = following and "⚔ FOLLOW: ON" or "⚔ FOLLOW: WAIT"
+		sideFollowToggle.Text = following and ("⚔ FOLLOW: ON") or "⚔ FOLLOW: WAIT"
 	else
-		tp.Text = "FOLLOW: OFF"
+		tp.Text = "FOLLOW (" .. modeTag .. "): OFF"
 		tp.BackgroundColor3 = Color3.fromRGB(35, 100, 150)
 		sideFollowToggle.Text = "⚔ FOLLOW: OFF"
 	end
@@ -795,7 +826,8 @@ local function refreshSelectionSummary(matches)
 		targetLabel.Text = "Seleccionados (0): Ninguno"
 		return
 	end
-	targetLabel.Text = string.format("Sel (%d): %s | %d vivos", #names, table.concat(names, ", "), #matches)
+	local currentName = (selected and isAliveNPC(selected)) and selected.Name or "sin vivos"
+	targetLabel.Text = string.format("Sel (%d) [%s]: %s | %d vivos (%s)", #names, dungeonActive and "DUNGEON" or npcCategory, table.concat(names, ", "), #matches, currentName)
 end
 
 local function syncTargets()
@@ -814,9 +846,23 @@ local function syncTargets()
 		refreshFollowVisual()
 		return
 	end
-	if not isAliveNPC(selected) or not selectedTargets[selected.Name] then
-		selected = matches[1]
+
+	if dungeonActive then
+		if dungeonCycleIndex > #matches then
+			dungeonCycleIndex = 1
+		end
+		selected = matches[dungeonCycleIndex]
+	elseif npcCategory == "RAID" then
+		if raidRotateIndex > #matches then
+			raidRotateIndex = 1
+		end
+		selected = matches[raidRotateIndex]
+	else
+		if not isAliveNPC(selected) or not selectedTargets[selected.Name] then
+			selected = matches[1]
+		end
 	end
+
 	if followArmed then following = true end
 	refreshSelectionSummary(matches)
 	refreshFollowVisual()
@@ -881,6 +927,8 @@ end
 
 local function setDungeonCategoryState(state)
 	dungeonActive = state
+	dungeonCycleIndex = 1
+	lastDungeonStepTime = os.clock()
 	if dungeonActive then
 		dungeonToggleBtn.Text = "DUNGEON: ON (FOLLOW ACTIVO)"
 		dungeonToggleBtn.BackgroundColor3 = Color3.fromRGB(175, 95, 35)
@@ -891,6 +939,7 @@ local function setDungeonCategoryState(state)
 		followArmed = true
 		updateList(true)
 		syncTargets()
+		status.Text = "DUNGEON ACTIVADO -> Rotando cada " .. tostring(dungeonStayMs) .. " ms"
 	else
 		dungeonToggleBtn.Text = "DUNGEON: OFF"
 		dungeonToggleBtn.BackgroundColor3 = Color3.fromRGB(48, 54, 70)
@@ -899,6 +948,7 @@ local function setDungeonCategoryState(state)
 		selected = nil
 		refreshFollowVisual()
 		refreshSelectionSummary({})
+		status.Text = "DUNGEON DESACTIVADO"
 	end
 	refreshDungeonListUI()
 end
@@ -1008,6 +1058,10 @@ end)
 local function toggleFollow()
 	if not hasAnySelectedTarget() then status.Text = "Selecciona al menos 1 NPC primero"; return end
 	followArmed = not followArmed
+	dungeonCycleIndex = 1
+	raidRotateIndex = 1
+	lastDungeonStepTime = os.clock()
+	lastRaidRotateTime = os.clock()
 	if followArmed then syncTargets() else following = false; refreshFollowVisual() end
 end
 tp.MouseButton1Click:Connect(toggleFollow)
@@ -1099,10 +1153,39 @@ RunService.Heartbeat:Connect(function()
 			refreshFollowVisual()
 		else
 			following = true
-			if not isAliveNPC(selected) or not selectedTargets[selected.Name] then
-				selected = matches[1]
+			local now = os.clock()
+
+			if dungeonActive then
+				if #matches > 1 and (now - lastDungeonStepTime) >= (dungeonStayMs / 1000) then
+					lastDungeonStepTime = now
+					dungeonCycleIndex += 1
+					if dungeonCycleIndex > #matches then
+						dungeonCycleIndex = 1
+					end
+				elseif dungeonCycleIndex > #matches then
+					dungeonCycleIndex = 1
+				end
+				selected = matches[dungeonCycleIndex]
 				refreshSelectionSummary(matches)
+			elseif npcCategory == "RAID" then
+				if #matches > 1 and (now - lastRaidRotateTime) >= raidRotateInterval then
+					lastRaidRotateTime = now
+					raidRotateIndex += 1
+					if raidRotateIndex > #matches then
+						raidRotateIndex = 1
+					end
+				elseif raidRotateIndex > #matches then
+					raidRotateIndex = 1
+				end
+				selected = matches[raidRotateIndex]
+				refreshSelectionSummary(matches)
+			else
+				if not isAliveNPC(selected) or not selectedTargets[selected.Name] then
+					selected = matches[1]
+					refreshSelectionSummary(matches)
+				end
 			end
+
 			refreshFollowVisual()
 			local root = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
 			local tRoot = selected and selected:FindFirstChild("HumanoidRootPart")
