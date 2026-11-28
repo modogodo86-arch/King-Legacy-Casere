@@ -1,5 +1,5 @@
 --==================================================
--- BOSS HUNTER V13 (MULTI-TARGET + NORMAL/RAID + SAVES + FOLLOW MACRO)
+-- BOSS HUNTER V13 (MULTI-TARGET + NORMAL/RAID + SAVES + FOLLOW MACRO + TELEPORT)
 -- FOLLOW MODES: ARRIBA (DOWN) / ATRAS / ABAJO
 -- SELECTABLE SCREEN GRID + WORD DETECTOR
 -- VERTICAL 2-COLUMN UI
@@ -46,6 +46,17 @@ local learnedNPCs = {} -- [npcName] = true
 local savedPresets = {} -- { { name = "Carpeta1", targets = { ["Pirata"] = true } } }
 local lastListSignature = ""
 local lastPresetSignature = ""
+
+-- Ubicaciones de Teletransporte (Teleport / Island)
+local teleportLocations = {
+	{ name = "The Unearthly", pos = Vector3.new(2187.3, 35.6, 1302.4) },
+	{ name = "The Shallow", pos = Vector3.new(3764.1, 45.2, 8742.2) },
+	{ name = "Dungeon", pos = Vector3.new(10966.5, 133.9, 1300.9) },
+	{ name = "Crawnfall Isle", pos = Vector3.new(6651.3, 49.6, -5747.7) },
+	{ name = "Drakenhold Fortress", pos = Vector3.new(-946.5, 18.5, -7711) },
+	{ name = "Forgotten Colieum", pos = Vector3.new(-4451.7, 22.3, 516.9) },
+	{ name = "Primeval Isle", pos = Vector3.new(-7004.2, 67.6, 10923.3) },
+}
 
 -- Persistencia local por usuario
 local function getUserSaveFileName()
@@ -227,7 +238,7 @@ local title = create("TextLabel", {
 	Size = UDim2.new(1, -80, 1, 0),
 	Position = UDim2.fromOffset(10, 0),
 	BackgroundTransparency = 1,
-	Text = "BOSS HUNTER V13  |  SAVES + FOLLOW MACRO",
+	Text = "BOSS HUNTER V13  |  SAVES + FOLLOW MACRO + TP",
 	TextColor3 = Color3.new(1, 1, 1),
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
@@ -515,6 +526,7 @@ local tabButtons = {}
 local tabsOrder = {
 	{ id = "Hunter", label = "NPC & FOLLOW" },
 	{ id = "Saves", label = "SAVES NPC" },
+	{ id = "Teleport", label = "TELEPORT" },
 	{ id = "Macros", label = "MACRO FOLLOW" },
 	{ id = "GridWord", label = "CUADRICULA PALABRA" },
 	{ id = "Player", label = "PLAYER & FLY" },
@@ -535,8 +547,8 @@ end
 
 for i, info in ipairs(tabsOrder) do
 	local btn = create("TextButton", {
-		Size = UDim2.new(1, -12, 0, 28),
-		Position = UDim2.fromOffset(6, 5 + (i - 1) * 32),
+		Size = UDim2.new(1, -12, 0, 26),
+		Position = UDim2.fromOffset(6, 5 + (i - 1) * 30),
 		Text = info.label,
 		BackgroundColor3 = Color3.fromRGB(34, 38, 49),
 		BorderSizePixel = 1,
@@ -566,10 +578,10 @@ for i, info in ipairs(tabsOrder) do
 	end)
 end
 
-makeLabel(leftColumn, "CONTROL RAPIDO", 8, 200, 140, 18, Color3.fromRGB(150, 170, 195), true)
-local sideFollowToggle = makeButton(leftColumn, "FOLLOW: OFF", 6, 220, 144, 28, Color3.fromRGB(35, 100, 150))
-local sideLockToggle = makeButton(leftColumn, "CAM LOCK: OFF", 6, 253, 144, 28, Color3.fromRGB(35, 110, 75))
-local sideMacroBadge = makeButton(leftColumn, "MACRO: AUTO-OFF", 6, 286, 144, 26, Color3.fromRGB(70, 62, 95))
+makeLabel(leftColumn, "CONTROL RAPIDO", 8, 220, 140, 18, Color3.fromRGB(150, 170, 195), true)
+local sideFollowToggle = makeButton(leftColumn, "FOLLOW: OFF", 6, 240, 144, 28, Color3.fromRGB(35, 100, 150))
+local sideLockToggle = makeButton(leftColumn, "CAM LOCK: OFF", 6, 273, 144, 28, Color3.fromRGB(35, 110, 75))
+local sideMacroBadge = makeButton(leftColumn, "MACRO: AUTO-OFF", 6, 306, 144, 26, Color3.fromRGB(70, 62, 95))
 sideMacroBadge.AutoButtonColor = false
 
 local W_RIGHT = 356
@@ -690,7 +702,46 @@ local presetsLayout = create("UIListLayout", {
 savesTab.CanvasSize = UDim2.fromOffset(0, 395)
 
 --==================================================
--- TAB 3: MACRO FOLLOW (ACTIVO SOLO CON NPC EN FOLLOW)
+-- TAB 3: TELEPORT / ISLAND
+--==================================================
+
+local teleportTab = tabFrames["Teleport"]
+
+makeLabel(teleportTab, "TELEPORT / ISLAND", 8, 6, W_RIGHT, 18, Color3.fromRGB(130, 215, 255), true)
+makeLabel(teleportTab, "Selecciona una isla o ubicacion para teletransportarte.", 8, 24, W_RIGHT, 18, Color3.fromRGB(165, 180, 200), false)
+
+local tpSearchBox = create("TextBox", {
+	Size = UDim2.fromOffset(W_RIGHT, 26),
+	Position = UDim2.fromOffset(6, 46),
+	PlaceholderText = "Buscar isla o ubicacion...",
+	Text = "",
+	BackgroundColor3 = Color3.fromRGB(42, 45, 56),
+	BorderSizePixel = 1,
+	BorderColor3 = Color3.fromRGB(78, 84, 106),
+	TextColor3 = Color3.new(1, 1, 1),
+	PlaceholderColor3 = Color3.fromRGB(155, 165, 185),
+	TextSize = 11,
+	ClearTextOnFocus = false
+}, teleportTab)
+
+local tpListScroll = create("ScrollingFrame", {
+	Size = UDim2.fromOffset(W_RIGHT, 295),
+	Position = UDim2.fromOffset(6, 78),
+	BackgroundColor3 = Color3.fromRGB(27, 29, 37),
+	BorderSizePixel = 1,
+	BorderColor3 = Color3.fromRGB(68, 74, 94),
+	CanvasSize = UDim2.new(),
+	ScrollBarThickness = 4
+}, teleportTab)
+
+local tpListLayout = create("UIListLayout", {
+	Padding = UDim.new(0, 4)
+}, tpListScroll)
+
+teleportTab.CanvasSize = UDim2.fromOffset(0, 390)
+
+--==================================================
+-- TAB 4: MACRO FOLLOW (ACTIVO SOLO CON NPC EN FOLLOW)
 --==================================================
 
 local macrosTab = tabFrames["Macros"]
@@ -743,7 +794,7 @@ makeLabel(macrosTab, "Si VINCULAR CON FOLLOW esta ON, el macro se activa cuando 
 macrosTab.CanvasSize = UDim2.fromOffset(0, 420)
 
 --==================================================
--- TAB 4: CUADRICULA + PALABRA
+-- TAB 5: CUADRICULA + PALABRA
 --==================================================
 
 local gridTab = tabFrames["GridWord"]
@@ -781,7 +832,7 @@ makeLabel(gridTab, "1. Activa MOSTRAR CUADRICULA y acomodala.\n2. Escribe la pal
 gridTab.CanvasSize = UDim2.fromOffset(0, 260)
 
 --==================================================
--- TAB 5: PLAYER & FLY
+-- TAB 6: PLAYER & FLY
 --==================================================
 
 local playerTab = tabFrames["Player"]
@@ -808,7 +859,7 @@ makeLabel(playerTab, "Controles Fly: WASD + Espacio (subir) + Ctrl (bajar)", 8, 
 playerTab.CanvasSize = UDim2.fromOffset(0, 220)
 
 --==================================================
--- TAB 6: BINDS & INFO
+-- TAB 7: BINDS & INFO
 --==================================================
 
 local settingsTab = tabFrames["Settings"]
@@ -820,6 +871,90 @@ makeLabel(settingsTab, "Usa SAVES NPC para guardar grupos de NPCs con el nombre 
 settingsTab.CanvasSize = UDim2.fromOffset(0, 160)
 
 switchTab("Hunter")
+
+--==================================================
+-- LOGICA DE TELEPORT / ISLAND
+--==================================================
+
+local function teleportToLocation(loc)
+	if not loc or typeof(loc.pos) ~= "Vector3" then return end
+	local character = Player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		status.Text = "No se encontro tu personaje para teletransportar"
+		return
+	end
+
+	local dest = loc.pos + Vector3.new(0, 3, 0)
+	root.CFrame = CFrame.new(dest)
+	status.Text = string.format("TP a %s (%.1f, %.1f, %.1f)", loc.name, loc.pos.X, loc.pos.Y, loc.pos.Z)
+end
+
+local function refreshTeleportList()
+	for _, child in ipairs(tpListScroll:GetChildren()) do
+		if child:IsA("Frame") then child:Destroy() end
+	end
+
+	local q = string.lower(string.gsub(tpSearchBox.Text, "^%s*(.-)%s*$", "%1"))
+
+	for _, loc in ipairs(teleportLocations) do
+		if q == "" or string.find(string.lower(loc.name), q, 1, true) then
+			local row = create("Frame", {
+				Size = UDim2.new(1, -6, 0, 40),
+				BackgroundColor3 = Color3.fromRGB(36, 40, 52),
+				BorderSizePixel = 1,
+				BorderColor3 = Color3.fromRGB(68, 76, 98)
+			}, tpListScroll)
+
+			create("TextLabel", {
+				Size = UDim2.new(1, -76, 0, 18),
+				Position = UDim2.fromOffset(8, 2),
+				BackgroundTransparency = 1,
+				Text = loc.name,
+				TextColor3 = Color3.fromRGB(130, 220, 175),
+				Font = Enum.Font.GothamBold,
+				TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd
+			}, row)
+
+			create("TextLabel", {
+				Size = UDim2.new(1, -76, 0, 16),
+				Position = UDim2.fromOffset(8, 20),
+				BackgroundTransparency = 1,
+				Text = string.format("X: %.1f | Y: %.1f | Z: %.1f", loc.pos.X, loc.pos.Y, loc.pos.Z),
+				TextColor3 = Color3.fromRGB(175, 185, 205),
+				Font = Enum.Font.Gotham,
+				TextSize = 10,
+				TextXAlignment = Enum.TextXAlignment.Left
+			}, row)
+
+			local goBtn = create("TextButton", {
+				Size = UDim2.fromOffset(60, 26),
+				Position = UDim2.new(1, -68, 0, 7),
+				BackgroundColor3 = Color3.fromRGB(35, 105, 165),
+				BorderSizePixel = 1,
+				BorderColor3 = Color3.fromRGB(95, 165, 225),
+				Text = "TP",
+				TextColor3 = Color3.new(1, 1, 1),
+				Font = Enum.Font.GothamBold,
+				TextSize = 11
+			}, row)
+
+			goBtn.MouseButton1Click:Connect(function()
+				teleportToLocation(loc)
+			end)
+		end
+	end
+
+	tpListScroll.CanvasSize = UDim2.fromOffset(0, tpListLayout.AbsoluteContentSize.Y + 6)
+end
+
+tpSearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	refreshTeleportList()
+end)
+
+refreshTeleportList()
 
 --==================================================
 -- LOGICA DE MACRO VINCULADO AL FOLLOW
