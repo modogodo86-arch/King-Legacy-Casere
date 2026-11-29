@@ -1,12 +1,15 @@
 --==================================================
--- BOSS HUNTER V13 (SAFE LAUNCH + CLEAN CORE + RAID + DUNGEON FAST CYCLE + MOUSE TP)
+-- BOSS HUNTER V13 (SAFE LAUNCH + CLEAN CORE + RAID + DUNGEON FAST CYCLE + MOUSE TP + ARMAS + ESTILOS + WAYPOINTS + PLAYER V2)
 --==================================================
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
+local GuiService = game:GetService("GuiService")
+local VIM = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
 
 local Player = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -85,6 +88,22 @@ local teleportLocations = {
 	{ name = "Primeval Isle", pos = Vector3.new(-7004.2, 67.6, 10923.3) },
 }
 
+-- Estilos de pelea y Waypoints
+local fightingStylesList = {
+	{ label = "Combat (None)", nodeName = "None", boughtKey = "Combat" },
+	{ label = "Dark Leg", nodeName = "DarkLeg", boughtKey = "DarkLeg" },
+	{ label = "Cyborg", nodeName = "Cyborg", boughtKey = "Cyborg" },
+	{ label = "Dragon Claw", nodeName = "DragonClaw", boughtKey = "DragonClaw" },
+	{ label = "Electro", nodeName = "Electro", boughtKey = "Electro" },
+	{ label = "Water Style", nodeName = "WaterStyle", boughtKey = "WaterStyle" },
+	{ label = "Trickster", nodeName = "Trickster", boughtKey = "Trickster" },
+	{ label = "Striker", nodeName = "Striker", boughtKey = "Striker" },
+	{ label = "Justice Fist", nodeName = "Justice Fist", boughtKey = "Justice Fist" },
+	{ label = "Gale Fist", nodeName = "Gale Fist", boughtKey = "Gale Fist" },
+}
+local customWaypoints = {} -- { { name = "...", cframe = CFrame } }
+local equippingStyleBusy = false
+
 -- Persistencia local por usuario
 local function getUserSaveFileName()
 	local userId = (Player and Player.UserId) and tostring(Player.UserId) or "0"
@@ -144,19 +163,14 @@ local function loadPresetsFromDisk()
 end
 
 local walkSpeedValue = 16
-local flySpeedValue = 80
+local flySpeedValue = 120
 local walkSpeedEnabled = false
 local flying = false
+local infiniteJumpEnabled = false
+local jumpPowerValue = 65
 
-local gridWatchEnabled = false
-local targetWord = ""
-local gridCooldown = 0.35
-local lastWordClickTime = 0
-local gridPos = UDim2.fromOffset(220, 140)
-local gridSize = UDim2.fromOffset(260, 140)
-
-local WALK_MIN, WALK_MAX = 16, 500
-local FLY_MIN, FLY_MAX = 20, 500
+local WALK_MIN, WALK_MAX = 0, 2500
+local FLY_MIN, FLY_MAX = 0, 2500
 
 local flyVelocity, flyGyro, flyAttachment, flyConnection
 
@@ -219,10 +233,10 @@ create("TextLabel", {
 	Size = UDim2.new(1, -80, 1, 0),
 	Position = UDim2.fromOffset(10, 0),
 	BackgroundTransparency = 1,
-	Text = "BOSS HUNTER V13  |  RAID + DUNGEON + SAVES + TELEPORT",
+	Text = "BOSS HUNTER V13  |  RAID + DUNGEON + ARMAS + ESTILOS + WAYPOINTS",
 	TextColor3 = Color3.new(1, 1, 1),
 	Font = Enum.Font.GothamBold,
-	TextSize = 12,
+	TextSize = 11,
 	TextXAlignment = Enum.TextXAlignment.Left
 }, topBar)
 
@@ -340,7 +354,7 @@ local function makeSlider(parent, labelText, x, y, w, minValue, maxValue, initia
 	}, parent)
 
 	local fill = create("Frame", {
-		Size = UDim2.new((initialValue - minValue) / (maxValue - minValue), 0, 1, 0),
+		Size = UDim2.new((initialValue - minValue) / math.max(1, (maxValue - minValue)), 0, 1, 0),
 		BackgroundColor3 = Color3.fromRGB(40, 145, 220),
 		BorderSizePixel = 0
 	}, track)
@@ -348,7 +362,7 @@ local function makeSlider(parent, labelText, x, y, w, minValue, maxValue, initia
 	local knob = create("Frame", {
 		Size = UDim2.fromOffset(12, 16),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new((initialValue - minValue) / (maxValue - minValue), 0, 0.5, 0),
+		Position = UDim2.new((initialValue - minValue) / math.max(1, (maxValue - minValue)), 0, 0.5, 0),
 		BackgroundColor3 = Color3.fromRGB(235, 240, 255),
 		BorderSizePixel = 1,
 		BorderColor3 = Color3.fromRGB(30, 35, 45),
@@ -388,89 +402,16 @@ local function makeSlider(parent, labelText, x, y, w, minValue, maxValue, initia
 	end)
 end
 
--- Cuadricula
-local gridFrame = create("Frame", {
-	Name = "SelectableGridBox",
-	Size = gridSize,
-	Position = gridPos,
-	BackgroundColor3 = Color3.fromRGB(30, 130, 220),
-	BackgroundTransparency = 0.82,
-	BorderSizePixel = 2,
-	BorderColor3 = Color3.fromRGB(80, 210, 255),
-	Visible = false,
-	ZIndex = 40,
-	Active = true
-}, gui)
-
-local gridHeader = create("TextLabel", {
-	Size = UDim2.new(1, -24, 0, 18),
-	BackgroundColor3 = Color3.fromRGB(20, 45, 70),
-	BackgroundTransparency = 0.15,
-	BorderSizePixel = 0,
-	Text = "⊞ CUADRICULA (ARRASTRAR)",
-	TextColor3 = Color3.new(1, 1, 1),
-	Font = Enum.Font.GothamBold,
-	TextSize = 10,
-	ZIndex = 41
-}, gridFrame)
-
-local resizeHandle = create("TextButton", {
-	Size = UDim2.fromOffset(22, 18),
-	Position = UDim2.new(1, -22, 1, -18),
-	BackgroundColor3 = Color3.fromRGB(230, 150, 30),
-	BorderSizePixel = 1,
-	BorderColor3 = Color3.new(1, 1, 1),
-	Text = "↘",
-	TextColor3 = Color3.new(1, 1, 1),
-	Font = Enum.Font.GothamBold,
-	TextSize = 11,
-	ZIndex = 42
-}, gridFrame)
-
-local draggingGrid, resizingGrid = false, false
-local gridDragOffset, resizeStartMouse, resizeStartSize = Vector2.zero, Vector2.zero, Vector2.zero
-
-gridHeader.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		draggingGrid = true
-		gridDragOffset = Vector2.new(input.Position.X, input.Position.Y) - gridFrame.AbsolutePosition
-	end
-end)
-resizeHandle.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		resizingGrid = true
-		resizeStartMouse = Vector2.new(input.Position.X, input.Position.Y)
-		resizeStartSize = gridFrame.AbsoluteSize
-	end
-end)
-UIS.InputChanged:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-		if draggingGrid then
-			gridFrame.Position = UDim2.fromOffset(input.Position.X - gridDragOffset.X, input.Position.Y - gridDragOffset.Y)
-			gridPos = gridFrame.Position
-		elseif resizingGrid then
-			local nw = math.max(80, resizeStartSize.X + (input.Position.X - resizeStartMouse.X))
-			local nh = math.max(50, resizeStartSize.Y + (input.Position.Y - resizeStartMouse.Y))
-			gridFrame.Size = UDim2.fromOffset(nw, nh)
-			gridSize = gridFrame.Size
-		end
-	end
-end)
-UIS.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		draggingGrid = false
-		resizingGrid = false
-	end
-end)
-
--- Pestañas
+-- Pestañas (sin Cuadricula Palabra)
 local tabFrames, tabButtons = {}, {}
 local tabsOrder = {
 	{ id = "Hunter", label = "⚔ NPC & FOLLOW" },
 	{ id = "Dungeon", label = "☠ DUNGEON" },
 	{ id = "Saves", label = "💾 SAVES NPC" },
 	{ id = "Teleport", label = "🌀 TELEPORT" },
-	{ id = "GridWord", label = "⊞ CUADRICULA PALABRA" },
+	{ id = "Weapons", label = "🗡 ARMAS" },
+	{ id = "Waypoints", label = "📍 WAYPOINTS" },
+	{ id = "Styles", label = "🥊 ESTILOS PELEA" },
 	{ id = "Player", label = "🕊 PLAYER & FLY" },
 	{ id = "Settings", label = "⚙ BINDS & INFO" },
 }
@@ -485,7 +426,7 @@ local function switchTab(tabId)
 end
 
 local tabListScroll = create("ScrollingFrame", {
-	Size = UDim2.new(1, -6, 0, 210),
+	Size = UDim2.new(1, -6, 0, 242),
 	Position = UDim2.fromOffset(3, 3),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
@@ -523,7 +464,7 @@ end
 -- Control rapido solo con Follow
 local quickControlBox = create("Frame", {
 	Size = UDim2.new(1, -8, 0, 56),
-	Position = UDim2.fromOffset(4, 220),
+	Position = UDim2.fromOffset(4, 250),
 	BackgroundColor3 = Color3.fromRGB(21, 23, 30),
 	BorderSizePixel = 1,
 	BorderColor3 = Color3.fromRGB(55, 60, 78)
@@ -666,48 +607,97 @@ local tpListScroll = create("ScrollingFrame", {
 }, teleportTab)
 local tpListLayout = create("UIListLayout", { Padding = UDim.new(0, 4) }, tpListScroll)
 
--- Tab 5: GridWord
-local gridTab = tabFrames["GridWord"]
-local gridToggleBtn = makeButton(gridTab, "DETECTOR PALABRA: OFF", 6, 6, 174, 30, Color3.fromRGB(145, 55, 55))
-local gridVisToggle = makeButton(gridTab, "MOSTRAR CUADRICULA: OFF", 186, 6, 174, 30, Color3.fromRGB(50, 105, 155))
-makeLabel(gridTab, "⊞ PALABRA A DETECTAR DENTRO DE LA CUADRICULA:", 8, 44, W_RIGHT, 18, Color3.new(1, 1, 1), true)
-local wordInput = create("TextBox", {
-	Size = UDim2.fromOffset(262, 28),
-	Position = UDim2.fromOffset(6, 64),
-	PlaceholderText = "Ej: Claim, Accept, Retry...",
+-- Tab 5: Armas (Inventario / Hotbar / Backpack)
+local weaponsTab = tabFrames["Weapons"]
+makeLabel(weaponsTab, "🗡 ARMAS DE INVENTARIO (EQUIPAR AUTOMATICO):", 8, 6, W_RIGHT, 18, Color3.fromRGB(130, 220, 175), true)
+local weaponSearchBox = create("TextBox", {
+	Size = UDim2.fromOffset(262, 26),
+	Position = UDim2.fromOffset(6, 28),
+	PlaceholderText = "Buscar espada / arma...",
+	Text = "",
+	BackgroundColor3 = Color3.fromRGB(42, 45, 56),
+	BorderSizePixel = 1,
+	BorderColor3 = Color3.fromRGB(78, 84, 106),
+	TextColor3 = Color3.new(1, 1, 1),
+	PlaceholderColor3 = Color3.fromRGB(155, 165, 185),
+	TextSize = 11,
+	ClearTextOnFocus = false
+}, weaponsTab)
+local weaponRefreshBtn = makeButton(weaponsTab, "ACTUALIZAR", 274, 28, 86, 26, Color3.fromRGB(52, 58, 74))
+local weaponStatusLbl = makeLabel(weaponsTab, "Toca EQUIPAR para equipar el arma o espada.", 8, 58, W_RIGHT, 20, Color3.fromRGB(170, 205, 235), false)
+local weaponsScroll = create("ScrollingFrame", {
+	Size = UDim2.fromOffset(W_RIGHT, 282),
+	Position = UDim2.fromOffset(6, 82),
+	BackgroundColor3 = Color3.fromRGB(27, 29, 37),
+	BorderSizePixel = 1,
+	BorderColor3 = Color3.fromRGB(68, 74, 94),
+	CanvasSize = UDim2.new(),
+	ScrollBarThickness = 4
+}, weaponsTab)
+local weaponsLayout = create("UIListLayout", { Padding = UDim.new(0, 4) }, weaponsScroll)
+
+-- Tab 6: Waypoints
+local waypointsTab = tabFrames["Waypoints"]
+makeLabel(waypointsTab, "📍 WAYPOINTS (SIN SAFE ZONE):", 8, 6, W_RIGHT, 18, Color3.fromRGB(130, 220, 175), true)
+local wpNameBox = create("TextBox", {
+	Size = UDim2.fromOffset(244, 28),
+	Position = UDim2.fromOffset(6, 28),
+	PlaceholderText = "Nombre del waypoint...",
 	Text = "",
 	BackgroundColor3 = Color3.fromRGB(42, 45, 56),
 	BorderSizePixel = 1,
 	BorderColor3 = Color3.fromRGB(82, 92, 118),
 	TextColor3 = Color3.new(1, 1, 1),
 	PlaceholderColor3 = Color3.fromRGB(155, 165, 185),
-	TextSize = 12,
+	TextSize = 11,
 	ClearTextOnFocus = false
-}, gridTab)
-local saveWordBtn = makeButton(gridTab, "GUARDAR", 274, 64, 86, 28, Color3.fromRGB(40, 125, 80))
-makeSlider(gridTab, "INTERVALO DE DETECCION (x0.1s)", 6, 102, W_RIGHT, 1, 20, 4, function(val)
-	gridCooldown = math.max(0.1, val * 0.1)
-end)
-local matchInfoLabel = makeLabel(gridTab, "Palabra activa: [ninguna] | Ultima deteccion: ninguna", 8, 150, W_RIGHT, 24, Color3.fromRGB(130, 220, 175), false)
-matchInfoLabel.TextWrapped = true
+}, waypointsTab)
+local addWpBtn = makeButton(waypointsTab, "GUARDAR POS", 256, 28, 104, 28, Color3.fromRGB(40, 125, 80))
+local wpInfoLabel = makeLabel(waypointsTab, "Guarda tu posicion actual y teletransportate cuando quieras.", 8, 62, W_RIGHT, 20, Color3.fromRGB(170, 190, 210), false)
+local wpScroll = create("ScrollingFrame", {
+	Size = UDim2.fromOffset(W_RIGHT, 286),
+	Position = UDim2.fromOffset(6, 86),
+	BackgroundColor3 = Color3.fromRGB(27, 29, 37),
+	BorderSizePixel = 1,
+	BorderColor3 = Color3.fromRGB(68, 74, 94),
+	CanvasSize = UDim2.new(),
+	ScrollBarThickness = 4
+}, waypointsTab)
+local wpLayout = create("UIListLayout", { Padding = UDim.new(0, 4) }, wpScroll)
 
--- Tab 6: Player
+-- Tab 7: Estilos de Pelea (Safe Zone The Unearthly -> Equipar -> Regresar)
+local stylesTab = tabFrames["Styles"]
+makeLabel(stylesTab, "🥊 ESTILOS DE PELEA (SAFE ZONE: THE UNEARTHLY):", 8, 6, W_RIGHT, 18, Color3.fromRGB(255, 195, 110), true)
+local styleCurrentLbl = makeLabel(stylesTab, "Estilo actual: ...", 8, 26, W_RIGHT, 18, Color3.fromRGB(130, 215, 255), true)
+local styleStatusLbl = makeLabel(stylesTab, "Flujo: TP The Unearthly -> Equipar -> Regresar.", 8, 44, W_RIGHT, 20, Color3.fromRGB(170, 215, 185), false)
+local stylesScroll = create("ScrollingFrame", {
+	Size = UDim2.fromOffset(W_RIGHT, 304),
+	Position = UDim2.fromOffset(6, 68),
+	BackgroundColor3 = Color3.fromRGB(27, 29, 37),
+	BorderSizePixel = 1,
+	BorderColor3 = Color3.fromRGB(68, 74, 94),
+	CanvasSize = UDim2.new(),
+	ScrollBarThickness = 4
+}, stylesTab)
+local stylesLayout = create("UIListLayout", { Padding = UDim.new(0, 4) }, stylesScroll)
+
+-- Tab 8: Player (WalkSpeed 0-2500, FlySpeed 0-2500, Infinite Jump)
 local playerTab = tabFrames["Player"]
 local walkToggle = makeButton(playerTab, "WALK SPEED: OFF", 6, 8, W_RIGHT, 28, Color3.fromRGB(45, 105, 75))
-makeSlider(playerTab, "WALK SPEED", 6, 42, W_RIGHT, WALK_MIN, WALK_MAX, walkSpeedValue, function(value)
+makeSlider(playerTab, "WALK SPEED (0 - 2500)", 6, 42, W_RIGHT, WALK_MIN, WALK_MAX, walkSpeedValue, function(value)
 	walkSpeedValue = value
-	if walkSpeedEnabled then
-		local hum = Player.Character and Player.Character:FindFirstChildOfClass("Humanoid")
-		if hum then hum.WalkSpeed = value end
-	end
 end)
-local flyToggle = makeButton(playerTab, "FLY: OFF", 6, 92, W_RIGHT, 28, Color3.fromRGB(45, 90, 145))
-makeSlider(playerTab, "FLY SPEED", 6, 126, W_RIGHT, FLY_MIN, FLY_MAX, flySpeedValue, function(value)
+local flyToggle = makeButton(playerTab, "FLY: OFF", 6, 94, W_RIGHT, 28, Color3.fromRGB(45, 90, 145))
+makeSlider(playerTab, "FLY SPEED (0 - 2500)", 6, 128, W_RIGHT, FLY_MIN, FLY_MAX, flySpeedValue, function(value)
 	flySpeedValue = value
 end)
-makeLabel(playerTab, "🕊 Controles Fly: WASD + Espacio + Ctrl", 8, 176, W_RIGHT, 22, Color3.fromRGB(170, 188, 210), false)
+local infJumpToggle = makeButton(playerTab, "SALTO INFINITO: OFF", 6, 180, W_RIGHT, 28, Color3.fromRGB(120, 75, 155))
+makeSlider(playerTab, "IMPULSO DE SALTO", 6, 214, W_RIGHT, 25, 250, jumpPowerValue, function(value)
+	jumpPowerValue = value
+end)
+makeLabel(playerTab, "🕊 Controles Fly: WASD + Espacio + Ctrl | Salto Infinito sin cooldown", 8, 264, W_RIGHT, 24, Color3.fromRGB(170, 188, 210), false).TextWrapped = true
 
--- Tab 7: Settings
+-- Tab 9: Settings
 local settingsTab = tabFrames["Settings"]
 local keyButton = makeButton(settingsTab, "TECLA INTERFAZ: LEFTCONTROL", 6, 8, W_RIGHT, 30, Color3.fromRGB(55, 65, 90))
 local lockKeyButton = makeButton(settingsTab, "TECLA NPC LOCK: NONE", 6, 44, W_RIGHT, 30, Color3.fromRGB(55, 65, 90))
@@ -723,6 +713,15 @@ local function teleportToLocation(loc)
 	if not root or not loc then return end
 	root.CFrame = CFrame.new(loc.pos + Vector3.new(0, 3, 0))
 	status.Text = "TP a " .. loc.name
+end
+
+local function getUnearthlyCFrame()
+	for _, loc in ipairs(teleportLocations) do
+		if loc.name == "The Unearthly" then
+			return CFrame.new(loc.pos + Vector3.new(0, 3, 0))
+		end
+	end
+	return CFrame.new(2187.3, 38.6, 1302.4)
 end
 
 local function refreshTeleportList()
@@ -767,6 +766,428 @@ local function refreshTeleportList()
 end
 tpSearchBox:GetPropertyChangedSignal("Text"):Connect(refreshTeleportList)
 refreshTeleportList()
+
+-- Armas (Inventario / Hotbar / Backpack)
+local function getHotbarWeaponsMap()
+	local map = {}
+	local hb = Player and Player:FindFirstChild("HotbarSlots")
+	if hb and hb:IsA("StringValue") and hb.Value ~= "" then
+		local ok, dec = pcall(function() return HttpService:JSONDecode(hb.Value) end)
+		if ok and type(dec) == "table" then
+			for slotKey, itemName in pairs(dec) do
+				if type(itemName) == "string" and itemName ~= "" then
+					map[itemName] = slotKey
+				end
+			end
+		end
+	end
+	return map
+end
+
+local function findWeaponTool(weaponName)
+	local char = Player and Player.Character
+	local bp = Player and Player:FindFirstChildOfClass("Backpack")
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if item:IsA("Tool") and item.Name == weaponName then return item end
+		end
+	end
+	if bp then
+		for _, item in ipairs(bp:GetDescendants()) do
+			if item:IsA("Tool") and item.Name == weaponName then return item end
+		end
+	end
+	return nil
+end
+
+local function equipWeaponItem(weaponName)
+	local char = Player and Player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local actions = {}
+
+	local tool = findWeaponTool(weaponName)
+	if tool and hum then
+		local okTool = pcall(function() hum:EquipTool(tool) end)
+		table.insert(actions, "EquipTool=" .. tostring(okTool))
+	end
+
+	local remotes = ReplicatedStorage:FindFirstChild("Chest") and ReplicatedStorage.Chest:FindFirstChild("Remotes")
+	if remotes then
+		local ev = remotes:FindFirstChild("Events") and remotes.Events:FindFirstChild("InventoryEq")
+		if ev and ev:IsA("RemoteEvent") then
+			local okEv = pcall(function() ev:FireServer(weaponName) end)
+			table.insert(actions, "EvEq=" .. tostring(okEv))
+		end
+		local fn = remotes:FindFirstChild("Functions") and remotes.Functions:FindFirstChild("InventoryEq")
+		if fn and fn:IsA("RemoteFunction") then
+			local okFn = pcall(function() return fn:InvokeServer(weaponName) end)
+			table.insert(actions, "FnEq=" .. tostring(okFn))
+		end
+	end
+
+	task.delay(0.2, function()
+		local eq = Player and Player.Character and Player.Character:FindFirstChildOfClass("Tool")
+		local eqName = eq and eq.Name or "Ninguno"
+		weaponStatusLbl.Text = "[" .. weaponName .. "] -> " .. table.concat(actions, " | ") .. " | Mano: " .. eqName
+		status.Text = "Arma: " .. eqName
+	end)
+end
+
+local function collectWeaponsList()
+	local set = {}
+	local hotbar = getHotbarWeaponsMap()
+
+	local inv = Player and Player:FindFirstChild("Inventory")
+	if inv then
+		for _, ch in ipairs(inv:GetDescendants()) do
+			if ch:IsA("ValueBase") then
+				set[ch.Name] = true
+			end
+		end
+	end
+
+	for name in pairs(hotbar) do
+		set[name] = true
+	end
+
+	local bp = Player and Player:FindFirstChildOfClass("Backpack")
+	if bp then
+		for _, t in ipairs(bp:GetChildren()) do
+			if t:IsA("Tool") then set[t.Name] = true end
+		end
+	end
+
+	local list = {}
+	for n in pairs(set) do table.insert(list, n) end
+	table.sort(list)
+	return list, hotbar
+end
+
+local function refreshWeaponsList()
+	for _, ch in ipairs(weaponsScroll:GetChildren()) do
+		if ch:IsA("Frame") then ch:Destroy() end
+	end
+
+	local q = string.lower(string.gsub(weaponSearchBox.Text, "^%s*(.-)%s*$", "%1"))
+	local items, hotbar = collectWeaponsList()
+	local shown = 0
+
+	for _, wName in ipairs(items) do
+		if q == "" or string.find(string.lower(wName), q, 1, true) then
+			shown += 1
+			local slotTag = hotbar[wName] and (" [" .. hotbar[wName] .. "]") or ""
+			local row = create("Frame", {
+				Size = UDim2.new(1, -6, 0, 34),
+				BackgroundColor3 = hotbar[wName] and Color3.fromRGB(28, 62, 48) or Color3.fromRGB(36, 40, 52),
+				BorderSizePixel = 1,
+				BorderColor3 = hotbar[wName] and Color3.fromRGB(75, 185, 125) or Color3.fromRGB(68, 76, 98)
+			}, weaponsScroll)
+
+			create("TextLabel", {
+				Size = UDim2.new(1, -86, 1, 0),
+				Position = UDim2.fromOffset(8, 0),
+				BackgroundTransparency = 1,
+				Text = wName .. slotTag,
+				TextColor3 = Color3.new(1, 1, 1),
+				Font = Enum.Font.GothamBold,
+				TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd
+			}, row)
+
+			local eqBtn = makeButton(row, "EQUIPAR", 0, 5, 72, 24, Color3.fromRGB(35, 105, 165))
+			eqBtn.Position = UDim2.new(1, -78, 0, 5)
+			eqBtn.MouseButton1Click:Connect(function()
+				equipWeaponItem(wName)
+			end)
+		end
+	end
+
+	weaponsScroll.CanvasSize = UDim2.fromOffset(0, shown * 38 + 6)
+end
+
+weaponSearchBox:GetPropertyChangedSignal("Text"):Connect(refreshWeaponsList)
+weaponRefreshBtn.MouseButton1Click:Connect(refreshWeaponsList)
+refreshWeaponsList()
+
+-- Waypoints UI
+local function refreshWaypointsList()
+	for _, child in ipairs(wpScroll:GetChildren()) do
+		if child:IsA("Frame") then child:Destroy() end
+	end
+	for idx, wp in ipairs(customWaypoints) do
+		local row = create("Frame", {
+			Size = UDim2.new(1, -6, 0, 36),
+			BackgroundColor3 = Color3.fromRGB(36, 40, 52),
+			BorderSizePixel = 1,
+			BorderColor3 = Color3.fromRGB(68, 76, 98)
+		}, wpScroll)
+		create("TextLabel", {
+			Size = UDim2.new(1, -134, 1, 0),
+			Position = UDim2.fromOffset(8, 0),
+			BackgroundTransparency = 1,
+			Text = string.format("%d. %s", idx, wp.name),
+			TextColor3 = Color3.fromRGB(130, 220, 175),
+			Font = Enum.Font.GothamBold,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd
+		}, row)
+		local tpBtn = makeButton(row, "IR", 0, 5, 56, 26, Color3.fromRGB(35, 105, 165))
+		tpBtn.Position = UDim2.new(1, -124, 0, 5)
+		local delBtn = makeButton(row, "BORRAR", 0, 5, 58, 26, Color3.fromRGB(135, 45, 45))
+		delBtn.Position = UDim2.new(1, -64, 0, 5)
+
+		tpBtn.MouseButton1Click:Connect(function()
+			local root = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+			if root and wp.cframe then
+				root.CFrame = wp.cframe
+				status.Text = "Waypoint: " .. wp.name
+				wpInfoLabel.Text = "Teletransportado a [" .. wp.name .. "]"
+			end
+		end)
+
+		delBtn.MouseButton1Click:Connect(function()
+			table.remove(customWaypoints, idx)
+			refreshWaypointsList()
+			wpInfoLabel.Text = "Waypoint eliminado."
+		end)
+	end
+	wpScroll.CanvasSize = UDim2.fromOffset(0, #customWaypoints * 40 + 6)
+end
+
+addWpBtn.MouseButton1Click:Connect(function()
+	local root = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		wpInfoLabel.Text = "No se encontro tu personaje."
+		return
+	end
+	local name = string.gsub(wpNameBox.Text, "^%s*(.-)%s*$", "%1")
+	if name == "" then
+		name = "WP #" .. tostring(#customWaypoints + 1)
+	end
+	table.insert(customWaypoints, { name = name, cframe = root.CFrame })
+	wpNameBox.Text = ""
+	refreshWaypointsList()
+	wpInfoLabel.Text = "Guardado waypoint: [" .. name .. "]"
+end)
+refreshWaypointsList()
+
+-- Estilos de Pelea (Safe Zone The Unearthly -> Equipar -> Regresar)
+local function clickElementReal(guiElement)
+	if not guiElement or not guiElement:IsA("GuiObject") then return false end
+	local center = guiElement.AbsolutePosition + (guiElement.AbsoluteSize * 0.5)
+	local inset = GuiService:GetGuiInset()
+	local screenX = center.X + inset.X
+	local screenY = center.Y + inset.Y
+
+	if VIM then
+		pcall(function()
+			VIM:SendMouseButtonEvent(screenX, screenY, 0, true, game, 1)
+			task.wait(0.04)
+			VIM:SendMouseButtonEvent(screenX, screenY, 0, false, game, 1)
+		end)
+	end
+
+	pcall(function()
+		if typeof(firesignal) == "function" and guiElement:IsA("GuiButton") then
+			firesignal(guiElement.MouseButton1Down)
+			firesignal(guiElement.MouseButton1Click)
+			firesignal(guiElement.Activated)
+		end
+		if typeof(getconnections) == "function" and guiElement:IsA("GuiButton") then
+			for _, conn in ipairs(getconnections(guiElement.MouseButton1Click)) do conn:Fire() end
+			for _, conn in ipairs(getconnections(guiElement.Activated)) do conn:Fire() end
+		end
+	end)
+	return true
+end
+
+local function getCurrentFightingStyle()
+	local ps = Player and Player:FindFirstChild("PlayerStats")
+	local fs = ps and ps:FindFirstChild("FightingStyle")
+	if fs and fs:IsA("StringValue") and fs.Value ~= "" then
+		return fs.Value
+	end
+	return "Desconocido"
+end
+
+local function getBoughtFightingStyles()
+	local set = {}
+	local ps = Player and Player:FindFirstChild("PlayerStats")
+	local bought = ps and ps:FindFirstChild("Bought")
+	if bought and bought:IsA("StringValue") and bought.Value ~= "" then
+		local ok, dec = pcall(function() return HttpService:JSONDecode(bought.Value) end)
+		if ok and type(dec) == "table" then
+			for k, v in pairs(dec) do
+				if v == true then set[k] = true end
+			end
+		end
+	end
+	return set
+end
+
+local rebuildStylesList
+
+local function equipStyleSafeZoneSequence(styleItem)
+	if equippingStyleBusy then return end
+	equippingStyleBusy = true
+
+	task.spawn(function()
+		local root = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+		local returnCFrame = root and root.CFrame or nil
+		local wasFollowing = followArmed
+		if wasFollowing then
+			followArmed = false
+			following = false
+			refreshFollowVisual()
+		end
+
+		if root then
+			styleStatusLbl.Text = "TP a The Unearthly (Safe Zone)..."
+			status.Text = "TP a The Unearthly para cambiar estilo..."
+			root.CFrame = getUnearthlyCFrame()
+			task.wait(0.35)
+		end
+
+		local pGui = Player and Player:FindFirstChildOfClass("PlayerGui")
+		local mainGui = pGui and pGui:FindFirstChild("MainGui")
+		local starter = mainGui and mainGui:FindFirstChild("StarterFrame")
+		local fsFrame = starter and starter:FindFirstChild("FightingStyleFrame")
+
+		if not fsFrame or not fsFrame.Visible then
+			local statsBtn = mainGui and mainGui:FindFirstChild("BaseFrame")
+				and mainGui.BaseFrame:FindFirstChild("ButtonFrame")
+				and mainGui.BaseFrame.ButtonFrame:FindFirstChild("StatsButton")
+			if statsBtn then
+				clickElementReal(statsBtn)
+				task.wait(0.25)
+			end
+
+			local profileBtn = starter and starter:FindFirstChild("StatsFrame")
+				and starter.StatsFrame:FindFirstChild("ButtonFrame")
+				and starter.StatsFrame.ButtonFrame:FindFirstChild("ProfilePageButton")
+			if profileBtn then
+				clickElementReal(profileBtn)
+				task.wait(0.25)
+			end
+
+			local fsBtn = starter and starter:FindFirstChild("StatsFrame")
+				and starter.StatsFrame.ProfilePage
+				and starter.StatsFrame.ProfilePage:FindFirstChild("ScrollingFrame")
+				and starter.StatsFrame.ProfilePage.ScrollingFrame:FindFirstChild("FightingStyle")
+			if fsBtn then
+				local actualBtn = fsBtn:IsA("GuiButton") and fsBtn or fsBtn:FindFirstChildWhichIsA("GuiButton", true)
+				clickElementReal(actualBtn or fsBtn)
+				task.wait(0.35)
+			end
+		end
+
+		fsFrame = starter and starter:FindFirstChild("FightingStyleFrame")
+		local scrollFrame = fsFrame and fsFrame:FindFirstChild("ScrollingFrame")
+		local styleNode = scrollFrame and scrollFrame:FindFirstChild(styleItem.nodeName)
+
+		if fsFrame and styleNode then
+			local styleTarget = styleNode:IsA("GuiButton") and styleNode or (styleNode:FindFirstChildWhichIsA("GuiButton", true) or styleNode)
+			pcall(function()
+				if scrollFrame and scrollFrame:IsA("ScrollingFrame") then
+					scrollFrame.CanvasPosition = Vector2.new(0, math.max(0, styleNode.Position.Y.Offset - 40))
+					task.wait(0.08)
+				end
+			end)
+
+			styleStatusLbl.Text = "Seleccionando [" .. styleItem.label .. "]..."
+			clickElementReal(styleTarget)
+			task.wait(0.25)
+
+			local textFrame = fsFrame:FindFirstChild("InfoFrame") and fsFrame.InfoFrame:FindFirstChild("TextFrame")
+			local actionBtn = textFrame and textFrame:FindFirstChild("Action")
+			local actionTarget = actionBtn and (actionBtn:IsA("GuiButton") and actionBtn or actionBtn:FindFirstChildWhichIsA("GuiButton", true)) or actionBtn
+
+			styleStatusLbl.Text = "Confirmando en [Action]..."
+			clickElementReal(actionTarget)
+			task.wait(0.35)
+
+			if textFrame then
+				local backBtn = textFrame:FindFirstChild("Back")
+				local backTarget = backBtn and (backBtn:IsA("GuiButton") and backBtn or backBtn:FindFirstChildWhichIsA("GuiButton", true)) or backBtn
+				if backTarget then
+					clickElementReal(backTarget)
+					task.wait(0.2)
+				end
+			end
+
+			local closeGameBtn = fsFrame:FindFirstChild("CloseButton")
+			if closeGameBtn then
+				styleStatusLbl.Text = "Cerrando ventana nativa..."
+				local closeTarget = closeGameBtn:IsA("GuiButton") and closeGameBtn or (closeGameBtn:FindFirstChildWhichIsA("GuiButton", true) or closeGameBtn)
+				clickElementReal(closeTarget)
+				task.wait(0.2)
+			end
+		end
+
+		local curRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+		if curRoot and returnCFrame then
+			styleStatusLbl.Text = "Regresando a ubicacion anterior..."
+			task.wait(0.15)
+			curRoot.CFrame = returnCFrame
+		end
+
+		if wasFollowing then
+			followArmed = true
+		end
+
+		task.wait(0.15)
+		equippingStyleBusy = false
+		local now = getCurrentFightingStyle()
+		styleStatusLbl.Text = "Completado. Estilo equipado: " .. now
+		status.Text = "Estilo: " .. now .. " (regreso completado)"
+		if rebuildStylesList then rebuildStylesList() end
+	end)
+end
+
+rebuildStylesList = function()
+	for _, ch in ipairs(stylesScroll:GetChildren()) do
+		if ch:IsA("Frame") then ch:Destroy() end
+	end
+
+	local cur = getCurrentFightingStyle()
+	local bought = getBoughtFightingStyles()
+	styleCurrentLbl.Text = "Estilo actual: " .. cur
+
+	for i, item in ipairs(fightingStylesList) do
+		local isBought = bought[item.boughtKey] or bought[item.nodeName] or (item.nodeName == "None")
+		local isActive = (string.lower(cur) == string.lower(item.nodeName))
+			or (string.lower(cur) == string.lower(item.label))
+
+		local row = create("Frame", {
+			Size = UDim2.new(1, -6, 0, 36),
+			BackgroundColor3 = isActive and Color3.fromRGB(28, 66, 48) or Color3.fromRGB(36, 40, 52),
+			BorderSizePixel = 1,
+			BorderColor3 = isActive and Color3.fromRGB(80, 200, 130) or Color3.fromRGB(68, 76, 98)
+		}, stylesScroll)
+
+		create("TextLabel", {
+			Size = UDim2.new(1, -96, 1, 0),
+			Position = UDim2.fromOffset(8, 0),
+			BackgroundTransparency = 1,
+			Text = string.format("%d. %s %s", i, item.label, isBought and "✓" or ""),
+			TextColor3 = isActive and Color3.fromRGB(130, 235, 170) or Color3.new(1, 1, 1),
+			Font = isActive and Enum.Font.GothamBold or Enum.Font.Gotham,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left
+		}, row)
+
+		local btn = makeButton(row, isActive and "EN USO" or "EQUIPAR", 0, 6, 80, 24, isActive and Color3.fromRGB(30, 95, 60) or Color3.fromRGB(40, 110, 175))
+		btn.Position = UDim2.new(1, -86, 0, 6)
+		btn.MouseButton1Click:Connect(function()
+			equipStyleSafeZoneSequence(item)
+		end)
+	end
+
+	stylesScroll.CanvasSize = UDim2.fromOffset(0, #fightingStylesList * 40 + 6)
+end
+rebuildStylesList()
 
 local function isAliveNPC(obj)
 	if not obj or not obj.Parent or not obj:IsA("Model") or obj == Player.Character then return false end
@@ -1122,11 +1543,40 @@ modeTopBtn.MouseButton1Click:Connect(function() followMode = "ARRIBA" end)
 modeBackBtn.MouseButton1Click:Connect(function() followMode = "ATRAS" end)
 modeBottomBtn.MouseButton1Click:Connect(function() followMode = "ABAJO" end)
 
+-- WalkSpeed forzado + Salto Infinito sin cooldown
 walkToggle.MouseButton1Click:Connect(function()
 	walkSpeedEnabled = not walkSpeedEnabled
 	walkToggle.Text = "WALK SPEED: " .. (walkSpeedEnabled and "ON" or "OFF")
+	walkToggle.BackgroundColor3 = walkSpeedEnabled and Color3.fromRGB(35, 130, 80) or Color3.fromRGB(45, 105, 75)
 	local hum = Player.Character and Player.Character:FindFirstChildOfClass("Humanoid")
-	if hum then hum.WalkSpeed = walkSpeedEnabled and walkSpeedValue or 16 end
+	if hum and not walkSpeedEnabled then
+		hum.WalkSpeed = 16
+	end
+end)
+
+local function performInfiniteJump()
+	local char = Player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not hum or not root then return end
+
+	pcall(function()
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		local curVel = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(curVel.X, math.max(curVel.Y, jumpPowerValue), curVel.Z)
+	end)
+end
+
+infJumpToggle.MouseButton1Click:Connect(function()
+	infiniteJumpEnabled = not infiniteJumpEnabled
+	infJumpToggle.Text = "SALTO INFINITO: " .. (infiniteJumpEnabled and "ON" or "OFF")
+	infJumpToggle.BackgroundColor3 = infiniteJumpEnabled and Color3.fromRGB(145, 55, 185) or Color3.fromRGB(120, 75, 155)
+end)
+
+UIS.JumpRequest:Connect(function()
+	if infiniteJumpEnabled and not flying then
+		performInfiniteJump()
+	end
 end)
 
 local function stopFly()
@@ -1195,7 +1645,24 @@ RunService:BindToRenderStep(
 	end
 )
 
-RunService.Heartbeat:Connect(function()
+RunService.Heartbeat:Connect(function(dt)
+	if equippingStyleBusy then return end
+
+	-- Mantener WalkSpeed activo incluso si el juego intenta resetearlo
+	if walkSpeedEnabled and not flying and not following then
+		local char = Player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if hum then
+			hum.WalkSpeed = walkSpeedValue
+			if root and hum.MoveDirection.Magnitude > 0.01 and walkSpeedValue > 24 then
+				local flatDir = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z).Unit
+				local extraStep = flatDir * math.max(0, (walkSpeedValue - hum.WalkSpeed)) * (dt or 0.016)
+				root.CFrame = root.CFrame + extraStep
+			end
+		end
+	end
+
 	if dungeonActive and dungeonPausedByTP then
 		local hum = Player.Character and Player.Character:FindFirstChildOfClass("Humanoid")
 		if hum and hum.MoveDirection.Magnitude > 0.05 then
