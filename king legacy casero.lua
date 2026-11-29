@@ -1,5 +1,5 @@
 --==================================================
--- BOSS HUNTER V13 (SAFE LAUNCH + CLEAN CORE + RAID + DUNGEON FAST CYCLE)
+-- BOSS HUNTER V13 (SAFE LAUNCH + CLEAN CORE + RAID + DUNGEON FAST CYCLE + MOUSE TP)
 --==================================================
 
 local Players = game:GetService("Players")
@@ -10,6 +10,7 @@ local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
+local Mouse = Player:GetMouse()
 
 -- Limpiar instancias previas
 for _, container in ipairs({
@@ -36,6 +37,9 @@ local lastRaidRotateTime = 0
 local raidRotateIndex = 1
 
 local dungeonActive = false
+local dungeonPausedByTP = false
+local dungeonTpKey = Enum.KeyCode.T
+local waitingForDungeonTpKey = false
 local dungeonTargets = {
 	["Imprisoned Pirate [Lv. 750]"] = true,
 	["Pirate Gunner [Lv. 1000]"] = true,
@@ -45,8 +49,9 @@ local dungeonTargets = {
 	["Gravity Warden [Lv. 4000]"] = true,
 	["Ice Warden [Lv. 5000]"] = true,
 	["Chaos Crab [Lv. 10000]"] = true,
+	["Craberno [Lv. 15000]"] = true,
 }
-local dungeonStayMs = 30 -- Milisegundos que permanece en cada NPC de Dungeon antes de pasar al siguiente
+local dungeonStayMs = 30
 local lastDungeonStepTime = 0
 local dungeonCycleIndex = 1
 
@@ -584,11 +589,12 @@ local distance = create("TextBox", {
 	TextSize = 11
 }, hunterTab)
 
--- Tab 2: Dungeon (recorrido rapido por todos los NPCs vivos con ms ajustables)
+-- Tab 2: Dungeon (recorrido rapido + tecla teleport al mouse)
 local dungeonTab = tabFrames["Dungeon"]
 makeLabel(dungeonTab, "☠ CATEGORIA DUNGEON", 8, 6, W_RIGHT, 18, Color3.fromRGB(255, 175, 95), true)
 makeLabel(dungeonTab, "Pasa por todos los NPCs vivos de Dungeon rapidamente y salta al siguiente tras X ms.", 8, 24, W_RIGHT, 28, Color3.fromRGB(170, 185, 205), false).TextWrapped = true
-local dungeonToggleBtn = makeButton(dungeonTab, "DUNGEON: OFF", 6, 54, W_RIGHT, 30, Color3.fromRGB(48, 54, 70))
+local dungeonToggleBtn = makeButton(dungeonTab, "DUNGEON: OFF", 6, 54, 174, 30, Color3.fromRGB(48, 54, 70))
+local dungeonTpKeyBtn = makeButton(dungeonTab, "TECLA TELEPORT: T", 186, 54, 176, 30, Color3.fromRGB(55, 65, 90))
 makeSlider(dungeonTab, "TIEMPO POR NPC DUNGEON (ms)", 6, 88, W_RIGHT, 10, 500, dungeonStayMs, function(value)
 	dungeonStayMs = math.max(10, value)
 end)
@@ -925,8 +931,13 @@ local function refreshDungeonListUI()
 	dungeonListScroll.CanvasSize = UDim2.fromOffset(0, #names * 27 + 6)
 end
 
+local function updateDungeonTpKeyButton()
+	dungeonTpKeyBtn.Text = "TECLA TELEPORT: " .. (dungeonTpKey and dungeonTpKey.Name or "NONE")
+end
+
 local function setDungeonCategoryState(state)
 	dungeonActive = state
+	dungeonPausedByTP = false
 	dungeonCycleIndex = 1
 	lastDungeonStepTime = os.clock()
 	if dungeonActive then
@@ -952,8 +963,46 @@ local function setDungeonCategoryState(state)
 	end
 	refreshDungeonListUI()
 end
+
 dungeonToggleBtn.MouseButton1Click:Connect(function() setDungeonCategoryState(not dungeonActive) end)
+dungeonTpKeyBtn.MouseButton1Click:Connect(function()
+	waitingForDungeonTpKey = true
+	dungeonTpKeyBtn.Text = "PRESIONA TECLA TP..."
+end)
+updateDungeonTpKeyButton()
 refreshDungeonListUI()
+
+local function triggerDungeonMouseTeleport()
+	if not dungeonActive then return end
+	local root = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+
+	local hitPos = nil
+	pcall(function()
+		if Mouse and Mouse.Hit then
+			hitPos = Mouse.Hit.Position
+		end
+	end)
+	if not hitPos then return end
+
+	root.CFrame = CFrame.new(hitPos + Vector3.new(0, 3, 0))
+	dungeonPausedByTP = true
+	followArmed = false
+	following = false
+	refreshFollowVisual()
+	status.Text = string.format("TP Mouse (%.1f, %.1f, %.1f) -> Follow Dungeon pausado (mueve o presiona otra tecla)", hitPos.X, hitPos.Y, hitPos.Z)
+end
+
+local function resumeDungeonFollowIfPaused()
+	if dungeonActive and dungeonPausedByTP then
+		dungeonPausedByTP = false
+		followArmed = true
+		dungeonCycleIndex = 1
+		lastDungeonStepTime = os.clock()
+		syncTargets()
+		status.Text = "Follow Dungeon reactivado"
+	end
+end
 
 -- Saves UI
 local function refreshPresetsUI(force)
@@ -1044,6 +1093,7 @@ clear.MouseButton1Click:Connect(function()
 	selected = nil
 	followArmed = false
 	following = false
+	dungeonPausedByTP = false
 	refreshSelectionSummary({})
 	refreshFollowVisual()
 	updateList(true)
@@ -1058,6 +1108,7 @@ end)
 local function toggleFollow()
 	if not hasAnySelectedTarget() then status.Text = "Selecciona al menos 1 NPC primero"; return end
 	followArmed = not followArmed
+	dungeonPausedByTP = false
 	dungeonCycleIndex = 1
 	raidRotateIndex = 1
 	lastDungeonStepTime = os.clock()
@@ -1145,6 +1196,13 @@ RunService:BindToRenderStep(
 )
 
 RunService.Heartbeat:Connect(function()
+	if dungeonActive and dungeonPausedByTP then
+		local hum = Player.Character and Player.Character:FindFirstChildOfClass("Humanoid")
+		if hum and hum.MoveDirection.Magnitude > 0.05 then
+			resumeDungeonFollowIfPaused()
+		end
+	end
+
 	if followArmed and hasAnySelectedTarget() then
 		local matches = getMatchingAliveNPCs()
 		if #matches == 0 then
@@ -1247,6 +1305,17 @@ end)
 
 UIS.InputBegan:Connect(function(input, processed)
 	if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+
+	if waitingForDungeonTpKey then
+		if input.KeyCode ~= Enum.KeyCode.Unknown then
+			dungeonTpKey = input.KeyCode
+			updateDungeonTpKeyButton()
+			status.Text = "Tecla Teleport Dungeon asignada: " .. input.KeyCode.Name
+		end
+		waitingForDungeonTpKey = false
+		return
+	end
+
 	if waitingForKey then
 		if input.KeyCode ~= Enum.KeyCode.Unknown then
 			if waitingForKey == "ui" then
@@ -1260,11 +1329,27 @@ UIS.InputBegan:Connect(function(input, processed)
 		waitingForKey = nil
 		return
 	end
+
 	if input.KeyCode == toggleKey then
 		uiVisible = not uiVisible
 		main.Visible = uiVisible
-	elseif lockKey and input.KeyCode == lockKey and not processed then
+		return
+	end
+
+	if lockKey and input.KeyCode == lockKey and not processed then
 		setCameraLock(not locked)
+		return
+	end
+
+	if dungeonActive then
+		if dungeonTpKey and input.KeyCode == dungeonTpKey then
+			triggerDungeonMouseTeleport()
+			return
+		end
+
+		if dungeonPausedByTP and not processed then
+			resumeDungeonFollowIfPaused()
+		end
 	end
 end)
 
